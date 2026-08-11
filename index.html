@@ -23,7 +23,7 @@
   <main class="game">
     <header><h1>🚜 Stapler-Snake</h1><div class="stats"><div class="score">Paletten: <span id="score">0</span></div><div class="score">❤️: <span id="heart-status">–</span></div><div class="score">Highscore: <span id="highscore">0</span></div></div></header>
     <canvas id="board" width="600" height="600" aria-label="Spielfeld"></canvas>
-    <p>Pfeiltasten oder WASD: Gabelstapler steuern · Paletten einsammeln · Nicht gegen die Regale oder dich selbst fahren!</p>
+    <p>PC: Pfeiltasten oder WASD · Handy: Auf dem Spielfeld in die gewünschte Richtung wischen · Paletten einsammeln · Nicht gegen Regale, dich selbst oder Außenwände fahren!</p>
     <button id="restart" type="button">Neu starten</button>
   </main>
   <script>
@@ -101,7 +101,17 @@
       if (!active) { ctx.fillStyle='#101827d9'; ctx.fillRect(0,0,canvas.width,canvas.height); ctx.fillStyle='#fff'; ctx.textAlign='center'; ctx.font='bold 34px system-ui'; ctx.fillText('Schicht beendet!',300,275); ctx.font='20px system-ui'; ctx.fillText(`Du hast ${score} Palette${score===1?'':'n'} eingesammelt.`,300,315); }
     }
     const moves = {ArrowUp:{x:0,y:-1},w:{x:0,y:-1},W:{x:0,y:-1},ArrowDown:{x:0,y:1},s:{x:0,y:1},S:{x:0,y:1},ArrowLeft:{x:-1,y:0},a:{x:-1,y:0},A:{x:-1,y:0},ArrowRight:{x:1,y:0},d:{x:1,y:0},D:{x:1,y:0}};
-    document.addEventListener('keydown', event => { const move=moves[event.key]; if(!move) return; event.preventDefault(); if (move.x !== -direction.x || move.y !== -direction.y) nextDirection=move; });
+    function setDirection(move) { if (move && (move.x !== -direction.x || move.y !== -direction.y)) nextDirection=move; }
+    document.addEventListener('keydown', event => { const move=moves[event.key]; if(!move) return; event.preventDefault(); setDirection(move); });
+    let touchStart = null;
+    canvas.addEventListener('touchstart', event => { const touch=event.changedTouches[0]; touchStart={x:touch.clientX,y:touch.clientY}; }, {passive:true});
+    canvas.addEventListener('touchmove', event => event.preventDefault(), {passive:false});
+    canvas.addEventListener('touchend', event => {
+      if (!touchStart) return;
+      const touch=event.changedTouches[0], dx=touch.clientX-touchStart.x, dy=touch.clientY-touchStart.y;
+      touchStart=null; if(Math.max(Math.abs(dx),Math.abs(dy))<24) return;
+      setDirection(Math.abs(dx)>Math.abs(dy) ? {x:Math.sign(dx),y:0} : {x:0,y:Math.sign(dy)});
+    }, {passive:true});
     highscore = Number(localStorage.getItem('stapler-snake-highscore')) || 0; highscoreEl.textContent=highscore;
     restart.addEventListener('click', start); start();
   </script>
