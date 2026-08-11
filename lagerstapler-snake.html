@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stapler-Snake</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #101827; color: #f8fafc; font: 16px/1.4 system-ui, sans-serif; }
+    .game { width: min(94vw, 650px); padding: 18px; border: 1px solid #334155; border-radius: 18px; background: #182337; box-shadow: 0 22px 60px #0008; }
+    header { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; }
+    h1 { margin: 0; font-size: clamp(1.15rem, 4vw, 1.6rem); }
+    .stats { display:flex; gap:7px; flex-wrap:wrap; justify-content:flex-end; }
+    .score { padding: 6px 10px; border-radius: 9px; background: #26354d; font-weight: 800; white-space: nowrap; }
+    canvas { display: block; width: 100%; aspect-ratio: 1; background: #d8e0e9; border: 6px solid #5a6573; border-radius: 10px; image-rendering: pixelated; touch-action: none; }
+    p { margin: 12px 0 0; color: #cbd5e1; text-align: center; font-size: .92rem; }
+    button { display: block; margin: 12px auto 0; border: 0; border-radius: 9px; padding: 9px 16px; cursor: pointer; font: inherit; font-weight: 800; color: #162033; background: #fbbf24; }
+    button:hover { background: #fcd34d; }
+  </style>
+</head>
+<body>
+  <main class="game">
+    <header><h1>🚜 Stapler-Snake</h1><div class="stats"><div class="score">Paletten: <span id="score">0</span></div><div class="score">❤️: <span id="heart-status">–</span></div><div class="score">Highscore: <span id="highscore">0</span></div></div></header>
+    <canvas id="board" width="600" height="600" aria-label="Spielfeld"></canvas>
+    <p>Pfeiltasten oder WASD: Gabelstapler steuern · Paletten einsammeln · Nicht gegen die Regale oder dich selbst fahren!</p>
+    <button id="restart" type="button">Neu starten</button>
+  </main>
+  <script>
+    const canvas = document.querySelector('#board');
+    const ctx = canvas.getContext('2d');
+    const scoreEl = document.querySelector('#score');
+    const highscoreEl = document.querySelector('#highscore');
+    const heartStatusEl = document.querySelector('#heart-status');
+    const restart = document.querySelector('#restart');
+    const cells = 20, unit = canvas.width / cells, stepMs = 115;
+    const layouts = [
+      [[3,3,6],[11,3,6],[3,7,6],[11,7,6],[3,13,6],[11,13,6],[3,17,6],[11,17,6]],
+      [[2,2,4],[8,2,4],[14,2,4],[4,6,4],[12,6,4],[2,11,5],[13,11,5],[5,16,4],[12,16,4]],
+      [[2,3,7],[11,3,7],[4,7,4],[12,7,4],[2,12,5],[13,12,5],[5,16,4],[11,16,4]],
+      [[2,2,5],[9,2,9],[4,6,5],[12,6,5],[2,11,7],[11,11,7],[5,16,4],[12,16,4]]
+    ];
+    let racks, snake, previousSnake, direction, nextDirection, pallet, heart, hasHeart, score, highscore, active, lastStep, frameId, layoutIndex, showLayoutUntil;
+    const key = p => `${p.x},${p.y}`;
+    const same = (a,b) => a.x === b.x && a.y === b.y;
+    function makeRacks(index) {
+      const result = new Set();
+      layouts[index].forEach(([x,y,length]) => { for(let i=0;i<length;i++) result.add(`${x+i},${y}`); });
+      return result;
+    }
+    function randomFreeCell() {
+      const candidates = [];
+      for (let y = 0; y < cells; y++) for (let x = 0; x < cells; x++) {
+        const p = {x,y}; if (!racks.has(key(p)) && !snake.some(s => same(s,p)) && (!heart || !same(heart,p)) && (!pallet || !same(pallet,p))) candidates.push(p);
+      }
+      return candidates[Math.floor(Math.random() * candidates.length)];
+    }
+    function start() {
+      layoutIndex = Math.floor(Math.random()*layouts.length); racks = makeRacks(layoutIndex);
+      snake = [{x:2,y:10},{x:1,y:10},{x:0,y:10}]; previousSnake = snake.map(p=>({...p}));
+      direction = {x:1,y:0}; nextDirection = direction; score = 0; hasHeart = false; heart = null; pallet=null; active = true; pallet = randomFreeCell();
+      scoreEl.textContent = score; lastStep = performance.now(); cancelAnimationFrame(frameId); frameId=requestAnimationFrame(loop); draw(0);
+      heartStatusEl.textContent = '–';
+    }
+    function changeLayout() {
+      layoutIndex = (layoutIndex + 1 + Math.floor(Math.random()*(layouts.length-1))) % layouts.length;
+      racks = makeRacks(layoutIndex); const length = snake.length, startX = Math.min(length,18);
+      snake = Array.from({length}, (_,i)=>({x:startX-i,y:10})); previousSnake=snake.map(p=>({...p}));
+      direction={x:1,y:0}; nextDirection=direction; heart=null; pallet=null; pallet=randomFreeCell(); showLayoutUntil=performance.now()+1000;
+    }
+    function tick() {
+      previousSnake = snake.map(p=>({...p})); direction = nextDirection;
+      const head = {x: snake[0].x + direction.x, y: snake[0].y + direction.y};
+      if (head.x < 0 || head.y < 0 || head.x >= cells || head.y >= cells || snake.some(s => same(s, head))) {
+        active = false; draw(1); return;
+      }
+      if (racks.has(key(head))) {
+        if (hasHeart) { racks.delete(key(head)); hasHeart=false; heartStatusEl.textContent='–'; }
+        else { active=false; draw(1); return; }
+      }
+      snake.unshift(head);
+      if (heart && same(head, heart)) { heart=null; hasHeart=true; heartStatusEl.textContent='bereit'; }
+      if (same(head, pallet)) {
+        score++; scoreEl.textContent = score;
+        if (score > highscore) { highscore=score; localStorage.setItem('stapler-snake-highscore', highscore); highscoreEl.textContent=highscore; }
+        if (score % 10 === 0) changeLayout();
+        else { pallet = randomFreeCell(); if (!hasHeart && !heart && Math.random() < .12) heart=randomFreeCell(); }
+      }
+      else snake.pop();
+    }
+    function loop(now) { if(active) { while(now-lastStep >= stepMs) { tick(); lastStep += stepMs; } draw(Math.min((now-lastStep)/stepMs,1)); } else draw(1); frameId=requestAnimationFrame(loop); }
+    function rect(x,y,w,h,color) { ctx.fillStyle = color; ctx.fillRect(x*unit,y*unit,w*unit,h*unit); }
+    function draw(progress=1) {
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+      for (let y=0; y<cells; y++) for (let x=0; x<cells; x++) { ctx.strokeStyle='#b4c0cc'; ctx.lineWidth=1; ctx.strokeRect(x*unit,y*unit,unit,unit); }
+      racks.forEach(value => { const [x,y] = value.split(',').map(Number); rect(x,y,1,1,'#45566b'); rect(x+.12,y+.12,.76,.76,'#74869a'); });
+      rect(pallet.x,pallet.y,1,1,'#a65e22'); rect(pallet.x+.12,pallet.y+.12,.76,.76,'#e8a449');
+      if (heart) { ctx.fillStyle='#e11d48';ctx.textAlign='center';ctx.font=`${unit*.85}px system-ui`;ctx.fillText('♥',(heart.x+.5)*unit,(heart.y+.8)*unit); }
+      snake.slice().reverse().forEach((part, reverseIndex) => { const index=snake.length-1-reverseIndex, old=previousSnake[index] || previousSnake[previousSnake.length-1] || part; const x=old.x+(part.x-old.x)*progress, y=old.y+(part.y-old.y)*progress; const head=index===0; rect(x+.08,y+.08,.84,.84, head ? '#fbbf24' : '#e7a80f'); if(head){ rect(x+.62,y+.24,.12,.12,'#182337'); rect(x+.62,y+.62,.12,.12,'#182337'); } });
+      if (performance.now() < showLayoutUntil) { ctx.fillStyle='#101827c9';ctx.fillRect(80,260,440,80);ctx.fillStyle='#fff';ctx.textAlign='center';ctx.font='bold 26px system-ui';ctx.fillText('Neue Lagerhalle!',300,310); }
+      if (!active) { ctx.fillStyle='#101827d9'; ctx.fillRect(0,0,canvas.width,canvas.height); ctx.fillStyle='#fff'; ctx.textAlign='center'; ctx.font='bold 34px system-ui'; ctx.fillText('Schicht beendet!',300,275); ctx.font='20px system-ui'; ctx.fillText(`Du hast ${score} Palette${score===1?'':'n'} eingesammelt.`,300,315); }
+    }
+    const moves = {ArrowUp:{x:0,y:-1},w:{x:0,y:-1},W:{x:0,y:-1},ArrowDown:{x:0,y:1},s:{x:0,y:1},S:{x:0,y:1},ArrowLeft:{x:-1,y:0},a:{x:-1,y:0},A:{x:-1,y:0},ArrowRight:{x:1,y:0},d:{x:1,y:0},D:{x:1,y:0}};
+    document.addEventListener('keydown', event => { const move=moves[event.key]; if(!move) return; event.preventDefault(); if (move.x !== -direction.x || move.y !== -direction.y) nextDirection=move; });
+    highscore = Number(localStorage.getItem('stapler-snake-highscore')) || 0; highscoreEl.textContent=highscore;
+    restart.addEventListener('click', start); start();
+  </script>
+</body>
+</html>
